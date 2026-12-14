@@ -48,19 +48,24 @@ function publicRecord(record) {
 app.get("/api/health", (_req, res) => res.json({ ok: true, service: "SmartCert API" }));
 
 // Step 1: create a pending metadata record and return its SHA-256 fingerprint.
-app.post("/api/certificates/prepare", (req, res) => {
-  const payload = certificatePayload(req.body || {});
-  const missing = required.filter((key) => !payload[key]);
-  if (missing.length) return res.status(400).json({ error: `Missing fields: ${missing.join(", ")}` });
+app.post("/api/certificates/prepare", async (req, res) => {
+  try {
+    const payload = certificatePayload(req.body || {});
+    const missing = required.filter((key) => !payload[key]);
+    if (missing.length) return res.status(400).json({ error: `Missing fields: ${missing.join(", ")}` });
 
-  const hash = hashPayload(payload);
-  const existing = store.findByHash(hash);
-  if (existing) return res.status(409).json({ error: "An identical certificate record already exists", certificate: publicRecord(existing) });
+    const hash = hashPayload(payload);
+    const existing = await store.findByHash(hash);
+    if (existing) return res.status(409).json({ error: "An identical certificate record already exists", certificate: publicRecord(existing) });
 
-  const id = "SC-" + require("crypto").randomBytes(5).toString("hex").toUpperCase();
-  const record = { id, ...payload, hash, status: "pending", createdAt: new Date().toISOString() };
-  store.save(record);
-  return res.status(201).json({ certificate: publicRecord(record) });
+    const id = "SC-" + require("crypto").randomBytes(5).toString("hex").toUpperCase();
+    const record = { id, ...payload, hash, status: "pending", createdAt: new Date().toISOString() };
+    await store.save(record);
+    return res.status(201).json({ certificate: publicRecord(record) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ error: error.message || "Could not prepare certificate" });
+  }
 });
 
 // Step 2: after MetaMask transaction, backend checks receipt and on-chain record.
@@ -68,7 +73,7 @@ app.post("/api/certificates/confirm", async (req, res) => {
   try {
     const { id, txHash } = req.body || {};
     if (!id || !ethers.isHexString(txHash, 32)) return res.status(400).json({ error: "Valid certificate ID and transaction hash are required" });
-    const record = store.findById(String(id));
+    const record = await store.findById(String(id));
     if (!record) return res.status(404).json({ error: "Certificate draft not found" });
 
     const provider = new ethers.JsonRpcProvider(process.env.RPC_URL);
@@ -82,7 +87,7 @@ app.post("/api/certificates/confirm", async (req, res) => {
     record.status = "issued";
     record.txHash = txHash;
     record.issuedAt = new Date(Number(chainRecord.issuedAt) * 1000).toISOString();
-    store.save(record);
+    await store.save(record);
     return res.json({ certificate: publicRecord(record), chain: { issuer: chainRecord.issuer, issuedAt: record.issuedAt } });
   } catch (error) {
     console.error(error);
@@ -93,7 +98,7 @@ app.post("/api/certificates/confirm", async (req, res) => {
 // Public verification recomputes the hash and compares it with the blockchain.
 app.get("/api/certificates/:id/verify", async (req, res) => {
   try {
-    const record = store.findById(req.params.id);
+    const record = await store.findById(req.params.id);
     if (!record) return res.status(404).json({ valid: false, error: "Certificate not found" });
     const contract = getContract();
     const chainRecord = await contract.verifyCertificate(record.hash);
@@ -117,9 +122,19 @@ app.get("/api/certificates/:id/verify", async (req, res) => {
 });
 
 // Read-only list for the dashboard.
-app.get("/api/certificates", (_req, res) => {
-  res.json({ certificates: store.readAll().map(publicRecord).sort((a, b) => (b.issuedAt || "").localeCompare(a.issuedAt || "")) });
+app.get("/api/certificates", async (_req, res) => {
+  try {
+    const items = await store.readAll();
+    res.json({ certificates: items.map(publicRecord).sort((a, b) => (b.issuedAt || "").localeCompare(a.issuedAt || "")) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: error.message || "Could not load certificates" });
+  }
 });
 
-const port = Number(process.env.PORT || 4000);
-app.listen(port, "0.0.0.0", () => console.log(`SmartCert API listening at http://0.0.0.0:${port}`));
+if (require.main === module) {
+  const port = Number(process.env.PORT || 4000);
+  app.listen(port, "0.0.0.0", () => console.log(`SmartCert API listening at http://0.0.0.0:${port}`));
+}
+
+module.exports = app;

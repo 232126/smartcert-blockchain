@@ -4,7 +4,7 @@ import { QRCodeCanvas } from "qrcode.react";
 import { ShieldCheck, Wallet, Award, Search, PlusCircle, ExternalLink, RefreshCw, Ban, Copy, CheckCircle2, AlertCircle } from "lucide-react";
 import { getSignerContract } from "./contract";
 
-const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
+const API = (import.meta.env.VITE_API_URL ?? (import.meta.env.PROD ? "" : "http://localhost:4000")).replace(/\/+$/, "");
 const CONTRACT = import.meta.env.VITE_CONTRACT_ADDRESS;
 const short = (s) => s ? `${s.slice(0, 8)}...${s.slice(-6)}` : "—";
 
