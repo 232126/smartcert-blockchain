@@ -8,6 +8,7 @@ function readAll() {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 function writeAll(items) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(items, null, 2));
 }
 function findById(id) {
