@@ -1,15 +1,39 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
-const file = path.join(__dirname, "..", "data", "certificates.json");
+const defaultFile = path.join(__dirname, "..", "data", "certificates.json");
+const tmpFile = path.join(os.tmpdir(), "smartcert-certificates.json");
+let activeFile = process.env.DATA_FILE || defaultFile;
+
+function ensureWritableFile() {
+  try {
+    fs.mkdirSync(path.dirname(activeFile), { recursive: true });
+    fs.accessSync(path.dirname(activeFile), fs.constants.W_OK);
+    return activeFile;
+  } catch {
+    if (!fs.existsSync(tmpFile) && fs.existsSync(defaultFile)) {
+      fs.copyFileSync(defaultFile, tmpFile);
+    }
+    activeFile = tmpFile;
+    return activeFile;
+  }
+}
 
 function readAll() {
-  if (!fs.existsSync(file)) return [];
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  const target = fs.existsSync(activeFile) ? activeFile : defaultFile;
+  if (!fs.existsSync(target)) return [];
+  return JSON.parse(fs.readFileSync(target, "utf8"));
 }
 function writeAll(items) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(items, null, 2));
+  const payload = JSON.stringify(items, null, 2);
+  const target = ensureWritableFile();
+  try {
+    fs.writeFileSync(target, payload);
+  } catch {
+    activeFile = tmpFile;
+    fs.writeFileSync(tmpFile, payload);
+  }
 }
 function findById(id) {
   return readAll().find((item) => item.id === id);

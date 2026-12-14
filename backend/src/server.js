@@ -122,4 +122,4 @@ app.get("/api/certificates", (_req, res) => {
 });
 
 const port = Number(process.env.PORT || 4000);
-app.listen(port, () => console.log(`SmartCert API listening at http://localhost:${port}`));
+app.listen(port, "0.0.0.0", () => console.log(`SmartCert API listening at http://0.0.0.0:${port}`));
